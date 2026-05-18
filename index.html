@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>🏪 Controle de Estoque Corporativo</title>
+  <!-- Engine de leitura em tempo real por vídeo contínuo -->
+  <script src="https://unpkg.com"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #f5f5f5; padding: 15px; }
+    .header { background: linear-gradient(135deg, #7CB342, #558B2F); color: white; padding: 15px; border-radius: 12px; text-align: center; margin-bottom: 15px; }
+    .card { background: white; border-radius: 10px; padding: 15px; margin-bottom: 12px; box-shadow: 0 1px 5px rgba(0,0,0,0.05); }
+    #preview-camera { width: 100%; max-width: 400px; margin: 0 auto 12px auto; border-radius: 8px; overflow: hidden; display: none; }
+    input, select { width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 16px; margin-bottom: 8px; }
+    .btn { width: 100%; padding: 14px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1em; margin-bottom: 8px; }
+    .btn-scanner { background: #f59e0b; color: white; }
+    .btn-sucesso { background: #8BC34A; color: white; }
+    .btn-perigo { background: #ef4444; color: white; }
+    .btn-grupo { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>🏪 Controle de Estoque</h1>
+    <p>Leitura de vídeo contínua sem App</p>
+  </div>
+
+  <!-- CONTAINER DO STREAM DA CÂMERA -->
+  <div id="preview-camera"></div>
+
+  <div class="card">
+    <button class="btn btn-scanner" id="btn-cam" onclick="alternarCamera()">📷 LIGAR CÂMERA (VÍDEO)</button>
+    
+    <input type="text" id="input-ean" placeholder="Código EAN do Produto" onchange="buscarProduto()">
+    <input type="text" id="input-rack" placeholder="Rack (Ex: 01-A)">
+    <input type="text" id="input-desc" placeholder="Descrição do Item">
+    <input type="number" id="input-qtd" placeholder="Quantidade" value="1">
+
+    <div class="btn-grupo">
+      <button class="btn btn-sucesso" onclick="movimentar('add')">Adicionar</button>
+      <button class="btn btn-perigo" onclick="movimentar('remove')">Remover</button>
+    </div>
+  </div>
+
+  <script>
+    // COLE AQUI A URL QUE VOCÊ COPIOU NO PASSO 1 DO GOOGLE APPS SCRIPT
+    const URL_BACKEND = https://script.google.com/macros/s/AKfycbwVVJPA0KKHDGa-SGGPSdaRqYUdM8XTxKIfrU6Rez9y/dev; 
+
+    let html5QrCode;
+    let cameraLigada = false;
+
+    function alternarCamera() {
+      const container = document.getElementById("preview-camera");
+      if (!cameraLigada) {
+        container.style.display = "block";
+        html5QrCode = new Html5QrCode("preview-camera");
+        
+        // Liga o leitor de vídeo focado em códigos de barra longos (EAN-13, CODE-128)
+        html5QrCode.start(
+          { facingMode: "environment" }, 
+          { fps: 15, qrbox: { width: 300, height: 150 } },
+          (codigoLido) => {
+            document.getElementById("input-ean").value = codigoLido;
+            desligarCamera();
+            buscarProduto();
+          },
+          (erro) => { /* ignora erros de busca de frame */ }
+        ).then(() => cameraLigada = true);
+        
+        document.getElementById("btn-cam").innerText = "✕ DESLIGAR CÂMERA";
+      } else {
+        desligarCamera();
+      }
+    }
+
+    function desligarCamera() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          document.getElementById("preview-camera").style.display = "none";
+          document.getElementById("btn-cam").innerText = "📷 LIGAR CÂMERA (VÍDEO)";
+          cameraLigada = false;
+        });
+      }
+    }
+
+    // Comunicação direta com a planilha via API externa
+    async function chamarPlanilha(dados) {
+      const resposta = await fetch(URL_BACKEND, {
+        method: "POST",
+        body: JSON.stringify(dados)
+      });
+      return await resposta.json();
+    }
+
+    async function buscarProduto() {
+      const ean = document.getElementById("input-ean").value.trim();
+      if(!ean) return;
+      
+      const produto = await chamarPlanilha({ acao: "searchEAN", ean: ean });
+      if(produto) {
+        document.getElementById("input-desc").value = produto.descricao;
+        document.getElementById("input-rack").value = produto.rack;
+        alert(`Produto localizado no Rack: ${produto.rack}`);
+      } else {
+        document.getElementById("input-desc").value = "";
+        alert("EAN novo detectado.");
+      }
+    }
+
+    async function movimentar(tipoAcao) {
+      const dados = {
+        acao: tipoAcao,
+        rack: document.getElementById("input-rack").value,
+        ean: document.getElementById("input-ean").value,
+        quantidade: parseInt(document.getElementById("input-qtd").value),
+        descricao: document.getElementById("input-desc").value
+      };
+
+      const res = await chamarPlanilha(dados);
+      alert(res.message || "Operação concluída!");
+    }
+  </script>
+</body>
+</html>
